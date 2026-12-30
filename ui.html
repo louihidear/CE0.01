@@ -1,0 +1,28 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>MemEdit</title>
+<style>body{margin:0;padding:8px;background:#15171c;color:#dde;font:16px sans-serif}button,select,input{font:inherit;padding:10px;margin:2px;background:#232732;color:#dde;border:1px solid #3a4050;border-radius:6px}button:focus,input:focus,select:focus{outline:3px solid #4af}h3{margin:10px 0 4px;color:#4af}td{padding:2px 6px;font-family:monospace}pre{overflow-x:auto}progress{width:100%}</style>
+<h3>Process</h3><button onclick=procs()>Refresh</button><select id=ps></select><button onclick=att()>Attach</button><button onclick="go('detach')">Detach</button>
+<h3>Scan</h3><select id=t><option value=4>4 Bytes<option value=f>Float<option value=d>Double<option value=8>8 Bytes<option value=2>2 Bytes<option value=1>Byte</select>
+<input id=v placeholder="value or 0x1F" size=12><select id=op><option value=eq>Exact<option value=unk>Unknown initial<option value=inc>Increased<option value=dec>Decreased<option value=chg>Changed<option value=same>Unchanged</select>
+<div><button onclick=scan(1)>First Scan</button><button onclick=scan(0)>Next Scan</button><button onclick="go('cancel')">New / Cancel</button></div>
+<progress id=pg max=100></progress><div id=st></div><table id=res></table>
+<h3>Cheat table</h3><table id=tb></table><button onclick=save()>Save JSON</button><input type=file id=file accept=.json onchange=load()>
+<h3>Hex</h3><input id=ha placeholder="address (hex)"><button onclick=hex()>Read</button><pre id=hx></pre><input id=hb placeholder="bytes: 90 01"><button onclick=poke()>Write bytes</button>
+<script>
+const $=i=>document.getElementById(i);let tab=[],S={frozen:[]},game='';
+async function api(o){return (await fetch('/api?'+new URLSearchParams(o),{headers:{'X-Memedit':'1'}})).json()}
+async function go(c,o={}){try{S=await api({c,...o});show()}catch(e){$('st').textContent='connection lost'}}
+async function procs(){const r=await api({c:'procs'});if(r.err)return $('st').textContent=r.err;$('ps').replaceChildren(...r.sort((a,b)=>(b[1]=='eboot.bin')-(a[1]=='eboot.bin')).map(([p,n])=>Object.assign(new Option(n+' ('+p+')',p),{n})))}
+function att(){const o=$('ps').selectedOptions[0];if(o){game=o.n;go('attach',{pid:o.value,n:o.n})}}
+function scan(first){go('scan',{first,op:$('op').value,t:$('t').value,v:$('v').value.trim()})}
+function btn(t,f){const b=document.createElement('button');b.textContent=t;b.onclick=f;return b}
+function row(...c){const r=document.createElement('tr');for(const x of c){const d=document.createElement('td');d.append(x);r.append(d)}return r}
+function show(){$('st').textContent=S.msg+' | results: '+S.count;$('pg').value=S.pct;
+$('res').replaceChildren(...S.rows.map(([a,v])=>row(a,v,btn('+',()=>{tab.push({name:'value',addr:a,type:S.type,value:v});draw()}),btn('Hex',()=>{$('ha').value=a;hex()}))));draw()}
+function draw(){$('tb').replaceChildren(...tab.map((e,i)=>{const n=Object.assign(document.createElement('input'),{value:e.name,size:8,onchange(){e.name=this.value}}),v=Object.assign(document.createElement('input'),{value:e.value,size:8,onchange(){e.value=this.value}}),f=S.frozen.includes(e.addr),same=()=>e.type==S.type||alert('Scan type differs: entry is '+e.type);
+return row(n,e.addr,e.type,v,btn('Set',()=>same()===true||e.type==S.type?go('write',{a:e.addr,v:e.value}):0),btn(f?'Unfreeze':'Freeze',()=>{if(f)go('unfreeze',{a:e.addr});else if(e.type==S.type)go('freeze',{a:e.addr,v:e.value});else same()}),btn('X',()=>{tab.splice(i,1);f?go('unfreeze',{a:e.addr}):draw()}))}))}
+function save(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({game,entries:tab},null,1)]));a.download=(game||'table')+'.json';a.click()}
+async function load(){try{tab=JSON.parse(await $('file').files[0].text()).entries.filter(e=>/^[0-9a-f]+$/.test(e.addr));draw()}catch(e){alert('Bad file')}}
+async function hex(){const r=await api({c:'hex',a:$('ha').value}),b=BigInt('0x'+($('ha').value||0));$('hx').textContent=(r.hex.match(/.{32}/g)||['read failed']).map((l,i)=>(b+BigInt(i*16)).toString(16)+'  '+(l.match(/../g)||[l]).join(' ')).join('\n')}
+async function poke(){await go('poke',{a:$('ha').value,v:$('hb').value.replace(/\s/g,'')});hex()}
+setInterval(()=>{const e=document.activeElement;if((S.busy||S.pid)&&!(e&&$('tb').contains(e)))go('state')},1500);go('state');
+</script>
